@@ -1,0 +1,65 @@
+name: Build ChessAI Overlay APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Если вы загрузили проект одним ZIP-файлом (удобно с телефона) — распаковываем его.
+      - name: Найти проект
+        id: find
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            ZIP=$(ls *.zip | head -n1)
+            echo "Распаковываю $ZIP"
+            mkdir -p _proj && unzip -q -o "$ZIP" -d _proj
+            S=$(find _proj -name settings.gradle.kts | head -n1)
+            echo "dir=$(dirname "$S")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK / NDK / CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Сборка debug APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Собрать APK в одну папку
+        run: |
+          mkdir -p out
+          cp "$(find ${{ steps.find.outputs.dir }} -name 'app-debug.apk' | head -n1)" out/ChessAI-Overlay.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChessAI-Overlay-APK
+          path: out/ChessAI-Overlay.apk
+
+      # APK появится на странице Releases — оттуда его можно скачать прямо с телефона.
+      - name: Опубликовать в Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ChessAI Overlay, сборка ${{ github.run_number }}
+          files: out/ChessAI-Overlay.apk
