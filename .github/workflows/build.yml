@@ -1,0 +1,62 @@
+name: Build ChessAI Overlay APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          ZIP=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          if [ -z "$ZIP" ]; then
+            echo "Upload the project ZIP to the repository root first."
+            exit 1
+          fi
+          mkdir -p project
+          unzip -q "$ZIP" -d project
+          SETTINGS=$(find project -name settings.gradle.kts -print -quit)
+          if [ -z "$SETTINGS" ]; then
+            echo "Could not find settings.gradle.kts inside the ZIP."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare APK
+        run: |
+          mkdir -p output
+          APK=$(find "$PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -print -quit)
+          test -n "$APK"
+          cp "$APK" output/ChessAI-Overlay.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChessAI-Overlay-APK
+          path: output/ChessAI-Overlay.apk
